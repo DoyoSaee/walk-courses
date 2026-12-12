@@ -1,0 +1,242 @@
+/* 공통 화면 틀 — 여행지도·산책지도가 바이트까지 똑같이 복사해 쓰는 정본 (weekend-places/common.css)
+   디자인 값 = shadcn/ui(zinc). 앱마다 다른 값은 style.css의 --accent 한 줄만. 여기 모양을 style.css에서 덮어쓰지 않는다. */
+
+:root {
+  --background:#ffffff; --foreground:#09090b;
+  --muted:#f4f4f5; --muted-foreground:#71717a;
+  --subtle-foreground:#a1a1aa;
+  --border:#e4e4e7;
+  --hover:#fafafa;
+  --radius:10px; --radius-sm:6px; --radius-lg:14px;
+  --shadow-xs:0 1px 2px 0 rgba(0,0,0,.05);
+  --shadow-sm:0 1px 3px 0 rgba(0,0,0,.1),0 1px 2px -1px rgba(0,0,0,.1);
+  --shadow-md:0 4px 6px -1px rgba(0,0,0,.1),0 2px 4px -2px rgba(0,0,0,.1);
+  --ring:0 0 0 3px rgba(161,161,170,.5);
+}
+
+* { box-sizing: border-box; }
+html { font-size: 16px; height: 100%; }
+body {
+  height: 100%;
+  margin: 0;
+  font-family: "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  line-height: 1.5;
+  color: var(--foreground);
+  background: var(--background);
+}
+button { font: inherit; }
+button:active { transform: scale(.97); }
+:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* ── 레이아웃: 넓은 화면 = 왼쪽 지도 / 오른쪽 패널 ── */
+.app { display: flex; height: 100vh; }
+.map { position: relative; flex: 1; min-width: 0; height: 100vh; }
+.panel {
+  flex: none;
+  width: 400px;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 24px;
+  background: var(--background);
+  border-left: 1px solid var(--border);
+}
+
+/* ── 패널 머리 ── */
+.app-title { margin: 0; font-size: 20px; font-weight: 700; line-height: 28px; }
+.app-intro { margin: 4px 0 20px; font-size: 14px; font-weight: 400; line-height: 20px; color: var(--muted-foreground); }
+
+/* ── 지역 탭 (세그먼트) ── */
+.region-tabs {
+  display: flex;
+  gap: 0;
+  height: 36px;
+  padding: 3px;
+  margin: 0 0 16px;
+  background: var(--muted);
+  border-radius: var(--radius);
+}
+.region-tabs button {
+  flex: 1;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius) - 3px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.region-tabs button[aria-pressed="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--shadow-xs);
+}
+
+/* ── 카드 목록 ── */
+.card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.card {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+.card:hover { background: var(--hover); }
+.card:active { transform: scale(.99); }
+.card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.card-num {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}
+.card-body { flex: 1; min-width: 0; }
+.card-top { display: flex; align-items: baseline; gap: 8px; }
+.card-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 22px; }
+.card-src { flex: none; font-size: 12px; color: var(--subtle-foreground); text-decoration: none; }
+.card-src:hover { color: var(--foreground); }
+.card-sub {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-meta { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--foreground); }
+
+/* 작은 배지 (kind·「준비 중」 등) */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* 빈 지역 */
+.empty { padding: 8px 2px; font-size: 14px; color: var(--muted-foreground); }
+
+/* ── 지도 핀 (번호 동그라미) ── */
+.pin {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  color: #fff;
+  font: 600 13px/1 "Pretendard", system-ui, sans-serif;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition: width .15s, height .15s;
+}
+.pin.is-selected { width: 36px; height: 36px; font-size: 15px; }
+
+/* ── 지도 위 떠 있는 것: 바탕 --background · 테두리 --border · radius · shadow-md ── */
+/* 좌상단: 미니맵 */
+.minimap {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  width: 220px;
+  height: 160px;
+  overflow: hidden;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition: opacity .2s;
+}
+.minimap.is-hidden { visibility: hidden; opacity: 0; pointer-events: none; }
+.minimap .maplibregl-canvas { cursor: pointer; }
+
+/* 우상단: 확대·축소 (MapLibre NavigationControl) */
+.map .maplibregl-ctrl-top-right { top: 12px; right: 12px; }
+.map .maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 0; }
+.map .maplibregl-ctrl-group {
+  overflow: hidden;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+}
+.map .maplibregl-ctrl-group button { width: 32px; height: 32px; }
+.map .maplibregl-ctrl-group button + button { border-top: 1px solid var(--border); }
+
+/* 좌하단: 도구 패널 (산책지도 전용 — 여행지도는 안 씀) */
+.map-tools {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+}
+.map-tools .tool-row { display: flex; gap: 6px; }
+.map-tools button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.map-tools button:hover { background: var(--hover); }
+.map-tools button[aria-pressed="true"] { background: var(--foreground); border-color: var(--foreground); color: #fff; }
+.map-tools input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+/* ── 좁은 화면 = 위 지도 / 아래 패널 ── */
+@media (max-width: 767px) {
+  .app { flex-direction: column; }
+  .map { flex: none; height: 45vh; }
+  .panel {
+    flex: 1;
+    width: 100%;
+    height: auto;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+  .minimap { width: 140px; height: 100px; top: 8px; left: 8px; }
+  .map .maplibregl-ctrl-top-right { top: 8px; right: 8px; }
+  .map-tools { left: 8px; bottom: 8px; padding: 10px; }
+}
