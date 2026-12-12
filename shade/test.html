@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>그늘 계산 시험</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%232f7d4f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <style>
+    :root { --accent: #2f7d4f; --sun: #f08c00; --text: #1f2328; --sub: #57606a; --dim: #8b949e; --line: #e5e7eb; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #f6f8fa; color: var(--text);
+      font-family: Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; }
+    .layout { display: flex; height: 100vh; }
+    .map-wrap { flex: 1; position: relative; min-width: 0; }
+    #map { position: absolute; inset: 0; }
+    .panel { width: 400px; min-width: 360px; max-width: 440px; background: #fff; border-left: 1px solid var(--line);
+      overflow-y: auto; padding: 24px 20px; }
+    h1 { font-size: 20px; margin: 0 0 6px; }
+    .intro { font-size: 14px; color: var(--sub); margin: 0 0 20px; line-height: 1.5; }
+    .box { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 8px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+    label { font-size: 13px; color: var(--sub); }
+    input[type=date] { font: inherit; font-size: 14px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; }
+    input[type=range] { width: 100%; accent-color: var(--accent); margin: 10px 0 2px; }
+    input[type=checkbox] { accent-color: var(--accent); }
+    .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); }
+    .time { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .big { font-size: 28px; font-weight: 800; color: var(--accent); }
+    .note { font-size: 12px; color: var(--dim); line-height: 1.5; margin-top: 6px; }
+    .warn { color: #b35c00; }
+    .rec { font-size: 15px; line-height: 1.5; }
+    .rec small { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; }
+    .stats { font-size: 12px; color: var(--sub); line-height: 1.7; font-variant-numeric: tabular-nums; }
+
+    /* 세로 그늘 막대: 아래 = 출발, 위 = 도착. 폭 360px 안 */
+    .bars { max-width: 360px; display: flex; flex-direction: column-reverse; font-variant-numeric: tabular-nums; }
+    .bar-row { display: grid; grid-template-columns: 64px 1fr 44px; align-items: center; column-gap: 10px; height: 24px; }
+    .bar-row .t { font-size: 11px; color: var(--sub); text-align: right; }
+    .bar-row .c { height: 100%; border-top: 1px solid rgba(255,255,255,.8); }
+    .bar-row .p { font-size: 12px; font-weight: 600; }
+    .bar-row.night .p { color: var(--dim); font-weight: 400; }
+    .bars .end { font-size: 11px; color: var(--dim); padding-left: 74px; line-height: 20px; }
+    .turn { display: grid; grid-template-columns: 64px 1fr 44px; column-gap: 10px; align-items: center; height: 18px; }
+    .turn span { font-size: 11px; font-weight: 700; color: var(--text); text-align: right; }
+    .turn i { border-top: 2px dashed var(--text); }
+    .legend { display: flex; gap: 12px; font-size: 11px; color: var(--sub); margin-top: 10px; flex-wrap: wrap; }
+    .legend b { display: inline-block; width: 18px; height: 6px; border-radius: 3px; vertical-align: middle; margin-right: 4px; }
+
+    .sun-badge { position: absolute; top: 12px; left: 12px; background: rgba(255,255,255,.95); border-radius: 12px;
+      padding: 8px 12px; display: flex; align-items: center; gap: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.15); font-size: 14px; font-weight: 600; }
+    .compass { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); position: relative; background: #fff; }
+    .compass svg { position: absolute; inset: 0; }
+    .corner-note { position: absolute; left: 12px; bottom: 12px; background: rgba(255,255,255,.92); border-radius: 8px;
+      padding: 4px 10px; font-size: 12px; color: var(--sub); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+    button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
+    button:active { transform: scale(.96); }
+    @media (max-width: 767px) {
+      .layout { flex-direction: column; }
+      .map-wrap { flex: none; height: 45vh; }
+      .panel { width: auto; min-width: 0; max-width: none; border-left: 0; border-top: 1px solid var(--line); flex: 1; padding: 20px 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="layout">
+    <section class="map-wrap">
+      <div id="map"></div>
+      <div class="sun-badge">
+        <div class="compass" title="지도 위 해 방향">
+          <svg id="sun-arrow" viewBox="0 0 36 36"><line x1="18" y1="26" x2="18" y2="9" stroke="#e8a317" stroke-width="2.5" stroke-linecap="round"/><circle cx="18" cy="8" r="4" fill="#e8a317"/></svg>
+        </div>
+        <span id="sun-text">해: -</span>
+      </div>
+      <div class="corner-note">건물 그늘만 계산(가로수 제외)</div>
+    </section>
+
+    <aside class="panel">
+      <h1>그늘 계산 시험</h1>
+      <p class="intro">청계광장에서 장통교까지 청계천 길(약 1km)을 시속 4km로 걸을 때, 10분마다 그늘이 얼마나 되는지 계산합니다.</p>
+
+      <div class="box">
+        <div class="row"><label for="date">날짜</label><input type="date" id="date"></div>
+        <div class="row" style="margin-top:12px"><label for="time">출발 시각</label><span class="time" id="time-label">12:00</span></div>
+        <input type="range" id="time" min="360" max="1200" step="10" value="720" aria-label="출발 시각">
+        <div class="ticks"><span>6시</span><span>10시</span><span>14시</span><span>18시</span><span>20시</span></div>
+        <div class="row" style="margin-top:10px"><label><input type="checkbox" id="round"> 왕복(갔다가 같은 길로 돌아오기)</label></div>
+      </div>
+
+      <div class="box">
+        <div class="row"><span>걷는 동안 그늘</span><span class="big" id="pct">-</span></div>
+        <div class="note" id="pct-note"></div>
+        <div style="margin-top:12px" class="bars" id="bars"></div>
+        <div class="legend">
+          <span><b style="background:#2f7d4f"></b>그늘</span><span><b style="background:#f08c00"></b>햇빛</span>
+          <span><b style="background:#9aa3ad"></b>해 진 뒤·모름</span>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="rec" id="best">출발 추천 계산 중…</div>
+        <div class="note">6~20시 30분 간격으로 출발해 보고, 걷는 내내 해가 10° 넘게 떠 있는 시각 중에서 고릅니다.</div>
+      </div>
+
+      <div class="box">
+        <div class="stats" id="stats">-</div>
+        <div class="note" id="height-note">건물 높이는 OpenStreetMap 기준입니다.</div>
+        <div style="margin-top:10px"><button type="button" id="fit">길 전체 보기</button></div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/suncalc@1.9.0/suncalc.js"></script>
+  <script src="shade.js"></script>
+  <script>
+  (function () {
+    var CENTER = [126.9780, 37.5692];
+    var UNKNOWN_H = 10; // 높이 모름 → 3층(10m). shade.js 기본값과 같게
+    // 청계천 물길: 청계광장 → 모전교 → 광통교 → 광교 → 장통교 (타일의 waterway '청계천' 선에서 뽑은 점, 약 1km)
+    var PATH = [
+      [126.97860, 37.56914], [126.97964, 37.56910], [126.98150, 37.56896], [126.98344, 37.56881],
+      [126.98522, 37.56846], [126.98667, 37.56811], [126.98870, 37.56808], [126.98950, 37.56811]
+    ];
+    var COLORS = { shade: '#2f7d4f', sun: '#f08c00', night: '#9aa3ad', unknown: '#9aa3ad' };
+
+    var $ = function (id) { return document.getElementById(id); };
+    var pad = function (n) { return String(n).padStart(2, '0'); };
+    var hm = function (d) { return d.getHours() + ':' + pad(d.getMinutes()); };
+    var today = new Date();
+    $('date').value = today.getFullYear() + '-' + pad(today.getMonth() + 1) + '-' + pad(today.getDate());
+
+    var map = new maplibregl.Map({
+      container: 'map',
+      style: 'https://tiles.openfreemap.org/styles/liberty',
+      center: CENTER, zoom: 16.5, pitch: 45, bearing: 0
+    });
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+    window._map = map; // 시험용
+
+    var buildings = [];
+    var bounds = null;
+    var last = {};
+
+    function currentDate() {
+      var p = $('date').value.split('-').map(Number);
+      var m = +$('time').value;
+      return new Date(p[0], p[1] - 1, p[2], Math.floor(m / 60), m % 60, 0, 0);
+    }
+    function walkOpts() {
+      return { buildings: buildings, bounds: bounds, roundTrip: $('round').checked, speedKmh: 4, bucketMin: 10,
+        lat: CENTER[1], lng: CENTER[0], unknownHeight: UNKNOWN_H };
+    }
+    function loadBuildings() {
+      buildings = map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' });
+      var b = map.getBounds();
+      bounds = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    }
+
+    // 그늘 비율 → 색 (0% 주황 → 50% 옅은 노랑 → 100% 진한 초록)
+    function mix(a, b, t) {
+      var pa = [1, 3, 5].map(function (i) { return parseInt(a.substr(i, 2), 16); });
+      var pb = [1, 3, 5].map(function (i) { return parseInt(b.substr(i, 2), 16); });
+      return 'rgb(' + pa.map(function (v, i) { return Math.round(v + (pb[i] - v) * t); }).join(',') + ')';
+    }
+    function pctColor(p) { return p < 50 ? mix('#f08c00', '#e9dfa8', p / 50) : mix('#e9dfa8', '#2f7d4f', (p - 50) / 50); }
+
+    function renderBars(tl, start) {
+      var el = $('bars'), html = '';
+      // column-reverse: 먼저 넣은 것이 아래 (출발)
+      html += '<div class="end">출발 ' + hm(start) + '</div>';
+      tl.buckets.forEach(function (b, i) {
+        if (i > 0 && b.leg === 'back' && tl.buckets[i - 1].leg === 'go') html += '<div class="turn"><span>반환</span><i></i><span></span></div>';
+        var night = b.night || b.percent == null;
+        html += '<div class="bar-row' + (night ? ' night' : '') + '" title="해 ' + Shade.dirName(b.sun.az) + ' ' + Math.round(b.sun.alt) + '° · ' + b.fromM + '~' + b.toM + 'm">' +
+          '<span class="t">' + Math.round(b.fromMin) + '–' + Math.round(b.toMin) + '분</span>' +
+          '<span class="c" style="background:' + (night ? COLORS.night : pctColor(b.percent)) + '"></span>' +
+          '<span class="p">' + (b.night ? '밤' : b.percent == null ? '모름' : Math.round(b.percent) + '%') + '</span></div>';
+      });
+      var end = new Date(start.getTime() + tl.durationMin * 60000);
+      html += '<div class="end">도착 ' + hm(end) + ' · ' + (tl.distanceM / 1000).toFixed(2) + 'km ' + Math.round(tl.durationMin) + '분</div>';
+      el.innerHTML = html;
+    }
+
+    function update() {
+      var t0 = performance.now();
+      var d = currentDate();
+      $('time-label').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+      var sun = Shade.sun(d, CENTER[1], CENTER[0]);
+
+      // 지도 그림자 = 출발 순간
+      var a = performance.now();
+      var fc = Shade.shadows(buildings, sun, { bounds: bounds, unknownHeight: UNKNOWN_H });
+      var b = performance.now();
+      map.getSource('shade').setData(fc);
+      var c = performance.now();
+      // 걷는 동안 10분 구간
+      var tl = Shade.walkTimeline(PATH, d, walkOpts());
+      var e = performance.now();
+      map.getSource('walk').setData(tl.segments);
+      var off = $('round').checked ? 4 : 0; // 왕복: 진행 방향 오른쪽으로 비켜 갈/올 두 줄
+      map.setPaintProperty('walk', 'line-offset', off);
+      map.setPaintProperty('walk-casing', 'line-offset', off);
+      var f = performance.now();
+      last.update = { shadows: b - a, setShadows: c - b, walk: e - c, setWalk: f - e, total: f - t0 };
+      last.fc = fc; last.tl = tl;
+
+      $('sun-text').textContent = fc.night ? '해: 진 뒤' : '해: ' + Shade.dirName(sun.azimuthDeg) + ' ' + Math.round(sun.altitudeDeg) + '°';
+      $('sun-arrow').style.transform = 'rotate(' + (sun.azimuthDeg - map.getBearing()) + 'deg)';
+      $('pct').textContent = tl.total == null ? '밤' : Math.round(tl.total) + '%';
+      var notes = [];
+      if (tl.covered < 100) notes.push('<span class="warn">길의 ' + Math.round(tl.covered) + '%만 건물을 불러온 범위 안이라 그 구간만 계산했어요. 「길 전체 보기」를 누르세요.</span>');
+      if (tl.night > 0) notes.push('걷는 시간 중 ' + Math.round(tl.night) + '%는 해가 진 뒤예요.');
+      if ($('round').checked && tl.legs.back != null) notes.push('갈 때 ' + Math.round(tl.legs.go) + '% · 올 때 ' + Math.round(tl.legs.back) + '%');
+      $('pct-note').innerHTML = notes.join('<br>') || '길 전체를 5m 간격 ' + tl.samples + '점으로 계산했어요.';
+      renderBars(tl, d);
+
+      var est = fc.estimated, parts = fc.parts;
+      $('height-note').textContent = parts
+        ? '높이가 안 적힌 건물 ' + Math.round(est / parts * 100) + '%(' + est + '/' + parts + '개)는 3층(10m)으로 쳐서 계산했어요. 실제와 다를 수 있어요.'
+        : '건물 높이는 OpenStreetMap 기준입니다.';
+      var u = last.update;
+      $('stats').innerHTML =
+        '지도 줌 ' + map.getZoom().toFixed(1) + ' · 타일 피처 ' + buildings.length + '개 → 건물 조각 ' + parts + '개<br>' +
+        '해 방위 ' + sun.azimuthDeg.toFixed(1) + '° · 고도 ' + sun.altitudeDeg.toFixed(1) + '°<br>' +
+        '갱신 ' + u.total.toFixed(1) + 'ms (그림자 ' + u.shadows.toFixed(1) + ' · 지도 반영 ' + u.setShadows.toFixed(1) +
+        ' · 걷기 계산 ' + u.walk.toFixed(1) + ')' + (last.best ? '<br>출발 추천 계산 ' + last.best.ms + 'ms' : '');
+    }
+
+    function updateBest() {
+      var res = Shade.bestStart(PATH, currentDate(), walkOpts());
+      last.best = res;
+      if (!res.best) { $('best').textContent = '이 날은 걷는 내내 해가 10° 넘게 떠 있는 출발 시각이 없어요.'; return; }
+      $('best').innerHTML = '추천: <b>' + hm(res.best.start) + ' 출발</b> 시 그늘 <b>' + Math.round(res.best.total) + '%</b>' +
+        '<small>다음: ' + res.top3.slice(1).map(function (x) { return hm(x.start) + ' ' + Math.round(x.total) + '%'; }).join(' · ') + '</small>';
+    }
+
+    // 슬라이더: 프레임당 한 번만
+    var raf = 0;
+    function schedule() { if (!raf) raf = requestAnimationFrame(function () { raf = 0; update(); }); }
+    $('time').addEventListener('input', schedule);
+    $('date').addEventListener('change', function () { update(); updateBest(); update(); });
+    $('round').addEventListener('change', function () { update(); updateBest(); update(); });
+    map.on('rotate', function () {
+      $('sun-arrow').style.transform = 'rotate(' + (Shade.sun(currentDate(), CENTER[1], CENTER[0]).azimuthDeg - map.getBearing()) + 'deg)';
+    });
+
+    // 지도 이동: moveend 뒤 첫 idle에서, 300ms 묶어서 건물 다시 모으고 계산
+    var moveTimer = 0, dirty = true;
+    map.on('moveend', function () { dirty = true; });
+    map.on('idle', function () {
+      if (!dirty) return;
+      clearTimeout(moveTimer);
+      moveTimer = setTimeout(function () {
+        dirty = false;
+        loadBuildings(); update(); updateBest(); update();
+      }, 300);
+    });
+
+    // 길 전체 보기: 진행 방향(출발→도착)이 화면 위로 오게 돌린다 — 세로 막대와 같은 방향으로 읽힘
+    function fitPath() {
+      var m = 111320 * Math.cos(CENTER[1] * Math.PI / 180), s = PATH[0], e = PATH[PATH.length - 1];
+      var bearing = Math.atan2((e[0] - s[0]) * m, (e[1] - s[1]) * 110574) * 180 / Math.PI;
+      var bb = PATH.reduce(function (acc, p) { return acc.extend(p); }, new maplibregl.LngLatBounds(PATH[0], PATH[0]));
+      var cam = map.cameraForBounds(bb, { padding: 60, bearing: bearing });
+      // 건물 타일(z14)이 다 들어오게: 줌 14 아래로는 안 내려감 (그보다 긴 길은 조각으로 나눠 모아야 함)
+      map.easeTo({ center: cam.center, zoom: Math.max(14, Math.min(cam.zoom, 17)), bearing: bearing, pitch: 45, duration: 600 });
+    }
+    $('fit').addEventListener('click', fitPath);
+
+    map.on('load', function () {
+      // 높이 모름(타일 기본값 5m) 건물을 3D에서도 10m로 — 그림자 계산과 같은 높이
+      map.setPaintProperty('building-3d', 'fill-extrusion-height',
+        ['case', ['all', ['==', ['get', 'render_height'], 5], ['==', ['coalesce', ['get', 'render_min_height'], 0], 0]], UNKNOWN_H, ['coalesce', ['get', 'render_height'], 0]]);
+      map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.9);
+
+      map.addSource('shade', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      // 그림자: 높이 0.3m 납작한 fill-extrusion. fill-extrusion-opacity는 레이어 전체에 한 번 적용되므로
+      // 조각이 겹쳐도 진해지지 않는다(fill 레이어의 fill-opacity는 겹친 만큼 진해짐).
+      map.addLayer({
+        id: 'shade', type: 'fill-extrusion', source: 'shade',
+        paint: { 'fill-extrusion-color': '#1b2a4e', 'fill-extrusion-height': 0.3, 'fill-extrusion-base': 0,
+          'fill-extrusion-opacity': 0.45, 'fill-extrusion-vertical-gradient': false }
+      }, 'building-3d');
+
+      map.addSource('walk', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'walk-casing', type: 'line', source: 'walk',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': 8 } }, 'building-3d');
+      map.addLayer({ id: 'walk', type: 'line', source: 'walk',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['match', ['get', 'state'], 'shade', COLORS.shade, 'sun', COLORS.sun, COLORS.night],
+          'line-width': 5
+        } }, 'building-3d');
+      fitPath();
+    });
+  })();
+  </script>
+</body>
+</html>
