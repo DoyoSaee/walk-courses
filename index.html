@@ -21,6 +21,12 @@
           <h1 class="app-title">그늘산책</h1>
           <p class="app-intro">오늘 걷기 좋은 산책길, 그늘까지 미리 보기</p>
         </header>
+        <div class="search">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="search-input" type="text" placeholder="코스 이름이나 동네로 찾기" aria-label="코스 찾기" autocomplete="off">
+          <span class="search-spinner" hidden></span>
+          <button class="search-clear" type="button" aria-label="검색 지우기" hidden>✕</button>
+        </div>
         <nav class="region-tabs" aria-label="지역 고르기"></nav>
         <ul class="card-list"></ul>
       </div>
@@ -55,7 +61,7 @@
   <template id="tools-tpl">
     <div class="map-tools">
       <div class="tool-row">
-        <button type="button" id="btn-3d" aria-pressed="false">3D 건물</button>
+        <button type="button" id="btn-3d" aria-pressed="true">3D 건물</button>
         <button type="button" id="btn-aerial" aria-pressed="false">항공뷰</button>
         <button type="button" id="btn-drone" aria-pressed="false">드론뷰</button>
       </div>

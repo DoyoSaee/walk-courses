@@ -14,7 +14,14 @@ const REGION_BOUNDS = {
 };
 const ZERO_PAD = { top: 0, bottom: 0, left: 0, right: 0 };
 const PREVIEW_PAD = { top: 60, bottom: 120, left: 60, right: 60 }; // 출발점이 화면 아래쪽에 오게
-const PREVIEW_PITCH = 20;
+const PITCH_3D = 40;          // 블록 3D 기본 기울기
+const PITCH_FLAT_PREVIEW = 20;
+const UNKNOWN_H = 10;         // 높이 정보 없는 건물(render_height 5 & min 0)은 10m (그늘 모듈과 같은 기준)
+const previewPitch = () => (is3d ? PITCH_3D : PITCH_FLAT_PREVIEW);
+const basePitch = () => (is3d ? PITCH_3D : 0);
+const DRONE_PITCH = 45;
+const DRONE_LOOK_M = 180;     // 앞쪽 180m 지점을 바라봄
+const DRONE_TURN_MAX = 30;    // 초당 최대 회전(도)
 
 const $ = (sel) => document.querySelector(sel);
 const tabsEl = $('.region-tabs');
@@ -85,7 +92,7 @@ function previewCamera(c) {
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
   const center = new maplibregl.MercatorCoordinate(cx * cos - cy * sin, cx * sin + cy * cos).toLngLat();
-  return { center, zoom, bearing, pitch: PREVIEW_PITCH, padding: pad };
+  return { center, zoom, bearing, pitch: previewPitch(), padding: pad };
 }
 
 // ---------- 지도 ----------
@@ -93,9 +100,15 @@ const map = new maplibregl.Map({
   container: 'map',
   style: STYLE,
   bounds: REGION_BOUNDS['서울'],
-  attributionControl: { customAttribution: '경로 © OSRM/FOSSGIS · © OpenStreetMap' },
+  attributionControl: { compact: window.matchMedia('(max-width: 767px)').matches, customAttribution: '경로 © OSRM/FOSSGIS · © OpenStreetMap' },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
+// 좁은 화면: 출처 표기를 ⓘ 버튼으로 접어 둠(누르면 펼침) — 좌하단 도구와 겹치지 않게
+map.once('load', () => {
+  if (window.matchMedia('(max-width: 767px)').matches) {
+    map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  }
+});
 
 // 좌하단 산책 도구
 map.getContainer().appendChild($('#tools-tpl').content.cloneNode(true));
@@ -108,11 +121,23 @@ map.on('load', () => {
   // 항공사진: 도로·건물 바닥 위, 글자 아래
   const firstSymbol = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
   map.addSource('esri', { type: 'raster', tiles: [ESRI_TILES], tileSize: 256, maxzoom: 19, attribution: 'Esri, Maxar, Earthstar Geographics' });
-  map.addLayer({ id: 'esri', type: 'raster', source: 'esri', layout: { visibility: 'none' } }, firstSymbol);
+  map.addLayer({
+    id: 'esri', type: 'raster', source: 'esri', layout: { visibility: 'none' },
+    // 위성사진이 너무 어둡지 않게 살짝 밝히고, 켜고 끌 때 서서히
+    paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 600 }, 'raster-brightness-min': 0.12, 'raster-contrast': -0.05 },
+  }, firstSymbol);
   if (map.getLayer(BUILDING_3D)) {
     map.moveLayer(BUILDING_3D, firstSymbol); // 항공사진 위로
-    map.setLayoutProperty(BUILDING_3D, 'visibility', 'none');
+    // 장난감 블록처럼: 밝은 회색, 높을수록 아주 살짝 진하게, 위에서 비추는 흰 빛
+    const h = ['case', ['all', ['==', ['get', 'render_height'], 5], ['==', ['coalesce', ['get', 'render_min_height'], 0], 0]], UNKNOWN_H, ['coalesce', ['get', 'render_height'], 0]];
+    map.setPaintProperty(BUILDING_3D, 'fill-extrusion-height', h);
+    map.setPaintProperty(BUILDING_3D, 'fill-extrusion-base', ['coalesce', ['get', 'render_min_height'], 0]);
+    map.setPaintProperty(BUILDING_3D, 'fill-extrusion-color', ['interpolate', ['linear'], h, 0, '#e4e4e7', 60, '#dcdce0', 150, '#d4d4d8']);
+    map.setPaintProperty(BUILDING_3D, 'fill-extrusion-opacity', 0.95);
+    map.setPaintProperty(BUILDING_3D, 'fill-extrusion-vertical-gradient', true);
+    map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: 0.35, position: [1.15, 210, 20] });
   }
+  setLayers({ aerial: aerialOn, buildings: is3d });
 
   map.addSource('courses', { type: 'geojson', data: emptyFC() });
   map.addSource('ends', { type: 'geojson', data: emptyFC() });
@@ -138,10 +163,29 @@ map.on('load', () => {
 function emptyFC() { return { type: 'FeatureCollection', features: [] }; }
 
 // ---------- 미니맵 (북쪽 위 고정) ----------
-const miniEl = document.createElement('div');
-miniEl.className = 'minimap is-hidden';
-miniEl.title = '지역 전체 보기';
-map.getContainer().appendChild(miniEl);
+// 장소 상자: 좌상단, [사진] [위치] 탭 — 사진 = 위키미디어 대표 사진(data의 image), 위치 = 미니맵
+const boxEl = document.createElement('div');
+boxEl.className = 'place-box is-hidden';
+boxEl.dataset.tab = 'map';
+boxEl.innerHTML = `
+  <div class="place-box-tabs" role="tablist" hidden>
+    <button type="button" data-tab="photo" aria-pressed="false">사진</button>
+    <button type="button" data-tab="map" aria-pressed="true">위치</button>
+  </div>
+  <div class="place-box-view">
+    <figure class="place-photo"><img alt=""></figure>
+    <div class="minimap" title="지역 전체 보기"></div>
+  </div>
+  <div class="place-caption">
+    <span class="place-name"></span>
+    <a class="place-credit" target="_blank" rel="noopener"></a>
+  </div>`;
+map.getContainer().appendChild(boxEl);
+const boxTabs = boxEl.querySelector('.place-box-tabs');
+const photoImg = boxEl.querySelector('.place-photo img');
+const boxName = boxEl.querySelector('.place-name');
+const boxCredit = boxEl.querySelector('.place-credit');
+const miniEl = boxEl.querySelector('.minimap');
 
 const mini = new maplibregl.Map({
   container: miniEl,
@@ -171,13 +215,13 @@ let data = { regions: [], courses: [] };
 let current = { region: null, courses: [], markers: [], cards: [], selected: -1 };
 let endMarkers = [];
 let aerialOn = false;
-let is3d = false;
+let is3d = true; // 처음부터 블록 3D
 
 const selectedCourse = () => current.courses[current.selected] || null;
 
 function updateMini(spot) {
   const c = selectedCourse();
-  miniEl.classList.toggle('is-hidden', !c);
+  boxEl.classList.toggle('is-hidden', !c);
   if (!c || !miniReady) return;
   const { clientWidth: w, clientHeight: h } = map.getContainer();
   const ring = [[0, 0], [w, 0], [w, h], [0, h], [0, 0]].map((p) => map.unproject(p).toArray());
@@ -188,6 +232,42 @@ function updateMini(spot) {
 map.on('move', () => { if (!drone.active) updateMini(); });
 
 miniEl.addEventListener('click', () => backToList());
+
+function setBoxTab(tab) {
+  boxEl.dataset.tab = tab;
+  boxTabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === tab ? 'true' : 'false'));
+  if (tab === 'map') { mini.resize(); updateMini(); }
+}
+boxTabs.addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (btn) setBoxTab(btn.dataset.tab);
+});
+
+// 사진이 있으면 사진 탭부터, 없거나 못 불러오면 위치만
+function fillPlaceBox(c) {
+  boxName.textContent = c.name;
+  photoImg.classList.remove('is-loaded');
+  if (!c.image) {
+    photoImg.removeAttribute('src');
+    boxTabs.hidden = true;
+    setBoxTab('map');
+    return;
+  }
+  const src = c.image.src;
+  photoImg.alt = `${c.name} 사진`;
+  photoImg.onload = () => { if (photoImg.getAttribute('src') === src) photoImg.classList.add('is-loaded'); };
+  photoImg.onerror = () => {
+    if (photoImg.getAttribute('src') !== src) return;
+    boxTabs.hidden = true;
+    setBoxTab('map');
+  };
+  photoImg.src = src;
+  boxCredit.href = c.image.page;
+  boxCredit.textContent = `사진: ${c.image.author} · ${c.image.license}`;
+  boxCredit.title = boxCredit.textContent;
+  boxTabs.hidden = false;
+  setBoxTab('photo');
+}
 
 // ---------- 지도 위 코스 선·표시 ----------
 function drawCourses() {
@@ -211,12 +291,21 @@ function drawCourses() {
     el.textContent = text;
     endMarkers.push(new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, offsetY] }).setLngLat(lngLat).addTo(map));
   };
-  tag(c.loop ? '출발·도착' : '출발', c.path[0], -20);
+  tag(c.loop ? '출발·도착' : '출발', c.path[0], -26);
   if (!c.loop) tag('도착', c.path[c.path.length - 1], -8);
 }
 
 // ---------- 목록 ----------
-function makeCard(c, i) {
+const SEARCH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+
+function note(text, cls = 'empty') {
+  const li = document.createElement('li');
+  li.className = cls;
+  li.textContent = text;
+  return li;
+}
+
+function makeCard(c, i, { showRegion = false } = {}) {
   const li = document.createElement('li');
   li.className = 'card';
   li.tabIndex = 0;
@@ -229,6 +318,12 @@ function makeCard(c, i) {
     </div>`;
   li.querySelector('.card-num').textContent = i + 1;
   li.querySelector('.card-name').textContent = c.name;
+  if (showRegion) {
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = c.region;
+    li.querySelector('.card-name').after(badge);
+  }
   li.querySelector('.card-src').href = c.source;
   li.querySelector('.card-sub').textContent = `${c.kind} · ${c.desc}`;
   li.querySelector('.card-meta').textContent = metaText(c);
@@ -249,27 +344,30 @@ function fitRegion({ animate = true } = {}) {
   const view = regionView(current.region, current.courses);
   if (!view) return;
   map.setPadding(ZERO_PAD);
-  map.fitBounds(view, { padding: 60, maxZoom: 15, bearing: 0, pitch: 0, duration: animate ? 900 : 0 });
+  map.fitBounds(view, { padding: 60, maxZoom: 15, bearing: 0, pitch: basePitch(), duration: animate ? 900 : 0 });
 }
 
 function showRegion(region, { animate = true } = {}) {
-  stopDrone({ restoreCamera: false });
+  activeRegion = region;
+  tabsEl.classList.remove('is-searching');
   for (const btn of tabsEl.querySelectorAll('button')) {
     btn.setAttribute('aria-pressed', btn.textContent === region ? 'true' : 'false');
   }
-  current.markers.forEach((m) => m.remove());
-  const courses = data.courses.filter((c) => c.region === region);
-  current = { region, courses, markers: [], cards: [], selected: -1 };
   listEl.innerHTML = '';
+  const courses = data.courses.filter((c) => c.region === region);
+  if (courses.length === 0) listEl.appendChild(note('아직 등록된 곳이 없어요'));
+  renderCourses(courses, { region });
+  fitRegion({ animate });
+}
 
-  if (courses.length === 0) {
-    const li = document.createElement('li');
-    li.className = 'empty';
-    li.textContent = '아직 등록된 곳이 없어요';
-    listEl.appendChild(li);
-  }
+// 코스 목록을 카드+핀+선으로 그린다 (지역 목록·검색 결과 공용)
+function renderCourses(courses, { region = null, showRegion = false } = {}) {
+  stopDrone({ restoreCamera: false });
+  clearGeoSelection();
+  current.markers.forEach((m) => m.remove());
+  current = { region, courses, markers: [], cards: [], selected: -1 };
   courses.forEach((c, i) => {
-    const card = makeCard(c, i);
+    const card = makeCard(c, i, { showRegion });
     listEl.appendChild(card);
     current.cards.push(card);
 
@@ -281,9 +379,7 @@ function showRegion(region, { animate = true } = {}) {
     const marker = new maplibregl.Marker({ element: el }).setLngLat(c.path[0]).addTo(map);
     current.markers.push(marker);
   });
-
   showList();
-  fitRegion({ animate });
 }
 
 function showList() {
@@ -299,8 +395,128 @@ function backToList() {
   stopDrone({ restoreCamera: false });
   current.selected = -1;
   showList();
-  fitRegion();
+  if (current.region) fitRegion();
+  else fitCourses(current.courses);
 }
+
+function fitCourses(courses) {
+  if (!courses.length) return;
+  const b = new maplibregl.LngLatBounds();
+  courses.forEach((c) => c.path.forEach((p) => b.extend(p)));
+  map.setPadding(ZERO_PAD);
+  map.fitBounds(b, { padding: 60, maxZoom: 15, bearing: 0, pitch: basePitch(), duration: 900 });
+}
+
+// ---------- 검색 ----------
+// 목록 검색 = 입력할 때마다 우리 데이터 전체에서 / 지도 검색 = Enter일 때만 Nominatim (자동완성 금지, 같은 검색어는 캐시)
+const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+const searchInput = $('.search-input');
+const searchClear = $('.search-clear');
+const searchSpinner = $('.search-spinner');
+const geoCache = new Map();
+let geo = { query: '', results: null, status: 'idle' };
+let geoMarker = null;
+let activeRegion = null;
+
+const norm = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+
+function clearGeoSelection() {
+  if (geoMarker) { geoMarker.remove(); geoMarker = null; }
+}
+
+function makeGeoCard(r) {
+  const li = document.createElement('li');
+  li.className = 'card is-geo';
+  li.tabIndex = 0;
+  li.innerHTML = `<span class="card-icon">${SEARCH_ICON}</span>
+    <div class="card-body"><div class="card-top"><span class="card-name"></span></div><div class="card-sub"></div></div>`;
+  const name = r.name || r.display_name.split(',')[0];
+  li.querySelector('.card-name').textContent = name;
+  li.querySelector('.card-sub').textContent = r.display_name;
+  const go = () => {
+    clearGeoSelection();
+    listEl.querySelectorAll('.card').forEach((c) => c.classList.toggle('is-selected', c === li));
+    const lngLat = [Number(r.lon), Number(r.lat)];
+    const el = document.createElement('div');
+    el.className = 'pin is-geo';
+    el.innerHTML = SEARCH_ICON;
+    el.title = name;
+    geoMarker = new maplibregl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
+    map.setPadding(ZERO_PAD);
+    map.flyTo({ center: lngLat, zoom: 15, bearing: 0, pitch: basePitch(), duration: 1200 });
+  };
+  li.addEventListener('click', go);
+  li.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  return li;
+}
+
+function renderSearch({ fit = true } = {}) {
+  const q = norm(searchInput.value);
+  tabsEl.classList.add('is-searching');
+  listEl.innerHTML = '';
+
+  const geoForThis = geo.query === q;
+  if (geoForThis && geo.status === 'error') {
+    listEl.appendChild(note('지도 검색이 잠깐 안 돼요'));
+  } else if (geoForThis && geo.results) {
+    listEl.appendChild(note('지도 검색 결과', 'list-label'));
+    if (geo.results.length === 0) listEl.appendChild(note('지도에서도 못 찾았어요'));
+    geo.results.forEach((r) => listEl.appendChild(makeGeoCard(r)));
+  }
+
+  const hits = data.courses.filter((c) =>
+    [c.name, c.desc, c.kind, c.from, c.to, ...(c.roads || [])].some((v) => norm(v).includes(q)));
+  if (hits.length === 0) {
+    if (!(geoForThis && geo.results)) listEl.appendChild(note('목록에 없어요 · Enter로 지도에서 찾기'));
+  } else if (geoForThis && geo.results) {
+    listEl.appendChild(note('목록', 'list-label'));
+  }
+  renderCourses(hits, { showRegion: true });
+  if (fit) fitCourses(hits);
+}
+
+function clearSearch() {
+  searchInput.value = '';
+  searchClear.hidden = true;
+  geo = { query: '', results: null, status: 'idle' };
+  searchSpinner.hidden = true;
+  showRegion(activeRegion);
+}
+
+async function searchMap() {
+  const raw = searchInput.value.trim();
+  const q = norm(raw);
+  if (!q) return;
+  if (geoCache.has(q)) {
+    geo = { query: q, results: geoCache.get(q), status: 'idle' };
+    renderSearch({ fit: false });
+    return;
+  }
+  searchSpinner.hidden = false;
+  try {
+    const res = await fetch(`${NOMINATIM}?format=jsonv2&countrycodes=kr&limit=5&accept-language=ko&q=${encodeURIComponent(raw)}`);
+    if (!res.ok) throw new Error(res.status);
+    const results = await res.json();
+    geoCache.set(q, results);
+    if (norm(searchInput.value) === q) geo = { query: q, results, status: 'idle' };
+  } catch {
+    if (norm(searchInput.value) === q) geo = { query: q, results: null, status: 'error' };
+  } finally {
+    searchSpinner.hidden = true;
+  }
+  if (norm(searchInput.value) === q) renderSearch({ fit: false });
+}
+
+searchInput.addEventListener('input', () => {
+  searchClear.hidden = searchInput.value === '';
+  if (norm(searchInput.value) === '') { clearSearch(); return; }
+  renderSearch();
+});
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); searchMap(); }
+  else if (e.key === 'Escape') clearSearch();
+});
+searchClear.addEventListener('click', () => { clearSearch(); searchInput.focus(); });
 
 // ---------- 상세(미리보기) ----------
 function select(i) {
@@ -314,6 +530,7 @@ function select(i) {
   });
 
   fillDetail(c);
+  fillPlaceBox(c);
   listView.hidden = true;
   detailEl.hidden = false;
   $('.panel').scrollTop = 0;
@@ -354,7 +571,15 @@ function toast(msg) {
 
 function setLayers({ aerial, buildings }) {
   if (!mapReady) return;
-  map.setLayoutProperty('esri', 'visibility', aerial ? 'visible' : 'none');
+  // 위성사진은 opacity로 서서히 바꾸고, 다 사라진 뒤에 숨김(타일 안 받게)
+  clearTimeout(setLayers.t);
+  if (aerial) {
+    map.setLayoutProperty('esri', 'visibility', 'visible');
+    map.setPaintProperty('esri', 'raster-opacity', 1);
+  } else {
+    map.setPaintProperty('esri', 'raster-opacity', 0);
+    setLayers.t = setTimeout(() => map.setLayoutProperty('esri', 'visibility', 'none'), 650);
+  }
   if (map.getLayer(BUILDING_3D)) map.setLayoutProperty(BUILDING_3D, 'visibility', buildings ? 'visible' : 'none');
 }
 
@@ -363,7 +588,7 @@ btn3d.addEventListener('click', () => {
   btn3d.setAttribute('aria-pressed', String(is3d));
   if (drone.active) return;
   setLayers({ aerial: aerialOn, buildings: is3d });
-  map.easeTo(is3d ? { pitch: 60, zoom: Math.max(map.getZoom(), 15.5), duration: 900 } : { pitch: selectedCourse() ? PREVIEW_PITCH : 0, duration: 700 });
+  map.easeTo({ pitch: selectedCourse() ? previewPitch() : basePitch(), duration: 700 });
 });
 
 btnAerial.addEventListener('click', () => {
@@ -405,7 +630,7 @@ btnDrone.addEventListener('click', toggleDrone);
 function droneCamera(center, bearing) {
   const h = map.getContainer().clientHeight;
   // 현재 위치를 화면 아래쪽에 두고 앞쪽 길이 보이게
-  return { center, bearing, pitch: 60, zoom: 16, padding: { top: Math.round(h * 0.35), bottom: 0, left: 0, right: 0 } };
+  return { center, bearing, pitch: DRONE_PITCH, zoom: 16, padding: { top: Math.round(h * 0.35), bottom: 0, left: 0, right: 0 } };
 }
 
 function startDrone(c) {
@@ -422,11 +647,11 @@ function startDrone(c) {
     const t = (s - cum[lo]) / seg;
     return [path[lo][0] + (path[hi][0] - path[lo][0]) * t, path[lo][1] + (path[hi][1] - path[lo][1]) * t];
   };
-  const LOOK = 80; // 앞쪽 80m를 바라봄
-  const aim = (s) => bearingDeg(at(s), at(Math.min(total, s + LOOK)) );
+  const aim = (s) => bearingDeg(at(s), at(Math.min(total, s + DRONE_LOOK_M)));
 
   drone.active = true;
   setDroneButton('flying', 0);
+  setBoxTab('map'); // 비행 중엔 위치 탭: 미니맵 점이 따라 움직임
   setLayers({ aerial: true, buildings: true });
 
   const duration = 12000 + 6000 * Math.min(1, total / 8000); // 12~18초
@@ -443,10 +668,12 @@ function startDrone(c) {
       const eased = (1 - Math.cos(Math.PI * t)) / 2;
       const s = total * eased;
       const pos = at(s);
-      // 진행 방향으로 부드럽게 돌리기
+      // 앞쪽 지점 쪽으로 부드럽게, 초당 DRONE_TURN_MAX도 넘지 않게 돌리기
       const target = s >= total - 1 ? bearing : aim(s);
       const diff = ((target - bearing + 540) % 360) - 180;
-      bearing = (bearing + diff * Math.min(1, (now - lastT) / 600) + 360) % 360;
+      const dt = (now - lastT) / 1000;
+      const step = Math.max(-DRONE_TURN_MAX * dt, Math.min(DRONE_TURN_MAX * dt, diff * Math.min(1, dt / 0.6)));
+      bearing = (bearing + step + 360) % 360;
       lastT = now;
       map.jumpTo(droneCamera(pos, bearing));
       updateMini(pos);
@@ -485,7 +712,14 @@ fetch('data/courses.json')
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = region;
-      btn.addEventListener('click', () => showRegion(region));
+      btn.addEventListener('click', () => {
+        if (searchInput.value) {
+          searchInput.value = '';
+          searchClear.hidden = true;
+          geo = { query: '', results: null, status: 'idle' };
+        }
+        showRegion(region);
+      });
       tabsEl.appendChild(btn);
     }
     if (data.regions.length > 0) showRegion(data.regions[0], { animate: false });
